@@ -4,8 +4,8 @@
 //
 //   registerScheduleCommands(console)          // the Schedule comes from the container
 import "std"
-import "apogee-console"
-import "apogee-support"
+import { ConsoleCommand, ConsoleKernel } from "apogee-console"
+import { Moment, Text, TimeZone, collect } from "apogee-support"
 import "schedule.grav"
 
 namespace apogee {
@@ -29,8 +29,8 @@ namespace apogee {
             schedule.output = fn(line: string) { out.writeln("  " + line); };
             let r = schedule.runMinute(Moment.now(schedule.timezone));
             schedule.output = before;
-            if (r.ran.size() == 0 && r.failed.size() == 0) { self.output.infoBlock("No scheduled commands are ready to run."); }
-            return r.failed.size() > 0 ? 1 : 0;
+            if (r.ran.isEmpty() && r.failed.isEmpty()) { self.output.infoBlock("No scheduled commands are ready to run."); }
+            return !r.failed.isEmpty() ? 1 : 0;
         }
     }
 
@@ -55,7 +55,7 @@ namespace apogee {
             let tz = self.option("timezone") != "" ? self.option("timezone") : schedule.timezone;
             let now = Moment.now(tz);
             let tasks = schedule.tasks();
-            if (tasks.size() == 0) { self.output.infoBlock("No scheduled tasks have been defined."); return 0; }
+            if (tasks.isEmpty()) { self.output.infoBlock("No scheduled tasks have been defined."); return 0; }
             if (self.flag("next")) {
                 tasks = collect(tasks).sortBy(fn(t: ScheduledTask) -> double { return t.nextRunDate(now).unix() as double; }).all();
             }
@@ -77,7 +77,7 @@ namespace apogee {
         fn description() -> string { return "Run a scheduled task now"; }
         fn handle(schedule: Schedule) -> int {
             let tasks = schedule.tasks();
-            if (tasks.size() == 0) { self.output.infoBlock("No scheduled tasks have been defined."); return 0; }
+            if (tasks.isEmpty()) { self.output.infoBlock("No scheduled tasks have been defined."); return 0; }
             let t: ScheduledTask = null;
             let wanted = self.option("name");
             if (wanted != "") {

@@ -13,7 +13,7 @@
 // fields are restricted, either matching is enough, as in Vixie cron.
 // Shorthands: @yearly @annually @monthly @weekly @daily @midnight @hourly.
 import "std"
-import "apogee-support"
+import { Moment, Text } from "apogee-support"
 
 namespace apogee {
 
@@ -142,7 +142,7 @@ namespace apogee {
         }
         private fn dayMatches(m: Moment) -> bool {
             let domSpecial = self.days.lastDay || self.days.lastWeekday;
-            let dowSpecial = self.weekdays.lastOfWeekday.size() > 0 || self.weekdays.nthWeekday.size() > 0;
+            let dowSpecial = !self.weekdays.lastOfWeekday.isEmpty() || !self.weekdays.nthWeekday.isEmpty();
             let domRestricted = !self.days.any || domSpecial;
             let dowRestricted = !self.weekdays.any || dowSpecial;
             let dom = self.domMatches(m);
@@ -166,7 +166,7 @@ namespace apogee {
         }
         private fn dowMatches(m: Moment) -> bool {
             let w = m.dayOfWeek();
-            let special = self.weekdays.lastOfWeekday.size() > 0 || self.weekdays.nthWeekday.size() > 0;
+            let special = !self.weekdays.lastOfWeekday.isEmpty() || !self.weekdays.nthWeekday.isEmpty();
             if (!self.weekdays.any && self.weekdays.has(w)) { return true; }
             if (self.weekdays.any && !special) { return true; }
             for (d in self.weekdays.lastOfWeekday) { if (d == w && m.day() + 7 > m.daysInMonth()) { return true; } }

@@ -10,9 +10,9 @@
 //   schedule.call(fn() { poll() }).everyTenSeconds()          // sub-minute: schedule:run stays for the minute
 import "std"
 import "std/net"
-import "apogee-support"
-import "apogee-queue"
-import "grav-cache"
+import { Moment, TimeZone } from "apogee-support"
+import { Job, JobCodec } from "apogee-queue"
+import { CacheLock, CacheRepository } from "grav-cache"
 import "cron.grav"
 import "schedule.grav"
 
@@ -201,7 +201,7 @@ namespace apogee {
         // Whether its conditions let it run now (the environment, when(), skip()).
         // `at`: the minute being run, which between() and now() read (null: the clock).
         fn filtersPass(environment: string, at: Moment = null) -> bool {
-            if (self.onlyEnvironments.size() > 0 && !self.onlyEnvironments.contains(environment)) { return false; }
+            if (!self.onlyEnvironments.isEmpty() && !self.onlyEnvironments.contains(environment)) { return false; }
             self.checkedAt = at;
             defer { self.checkedAt = null; }
             for (f in self.filters) { if (!f()) { return false; } }
