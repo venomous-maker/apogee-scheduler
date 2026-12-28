@@ -33,6 +33,8 @@ namespace apogee {
         public oneServer: bool = false
         public background: bool = false
         public evenInMaintenance: bool = false
+        // The most a shell command may print, in bytes (-1: no limit): past it, it is stopped and has failed.
+        public maxOutputBytes: int = 16777216
         public outputFile: string = ""
         public appendOutput: bool = false
         // What it runs.
@@ -51,6 +53,7 @@ namespace apogee {
         private failures: Array<fn(ScheduledTask)>
         private parsed: CronExpression = null
         private checkedAt: Moment = null
+        private checking: Mutex = new Mutex()
         // (set by the schedule)
         public schedule: Schedule = null
 
@@ -133,6 +136,8 @@ namespace apogee {
         fn fridays() -> ScheduledTask { return self.field(4, "5"); }
         fn saturdays() -> ScheduledTask { return self.field(4, "6"); }
         fn sundays() -> ScheduledTask { return self.field(4, "0"); }
+        // On these weekdays (0 = Sunday): days(1, 3, 5), or an array.
+        fn days(...list: int) -> ScheduledTask { let a = new Array<int>(); for (d in list) { a.push(d); } return self.days(a); }
         fn days(list: Array<int>) -> ScheduledTask {
             let parts = new Array<string>();
             for (d in list) { parts.push("${d}"); }
@@ -153,6 +158,8 @@ namespace apogee {
         // ── conditions ──────────────────────────────────────────────────────────
         fn when(f: fn() -> bool) -> ScheduledTask { self.filters.push(f); return self; }
         fn skip(f: fn() -> bool) -> ScheduledTask { self.rejects.push(f); return self; }
+        // Only in these environments: environments("production", "staging"), or an array.
+        fn environments(...envs: string) -> ScheduledTask { let a = new Array<string>(); for (e in envs) { a.push(e); } return self.environments(a); }
         fn environments(envs: Array<string>) -> ScheduledTask { self.onlyEnvironments = envs; return self; }
         fn evenInMaintenanceMode() -> ScheduledTask { self.evenInMaintenance = true; return self; }
         // Not while the previous run still goes (a lock lasting at most `expiresMinutes`).
@@ -173,6 +180,8 @@ namespace apogee {
         // Writes (or appends) a command's output to a file.
         fn sendOutputTo(path: string) -> ScheduledTask { self.outputFile = path; self.appendOutput = false; return self; }
         fn appendOutputTo(path: string) -> ScheduledTask { self.outputFile = path; self.appendOutput = true; return self; }
+        // How much a shell command may print, in bytes (16 MB unless this says; -1: no limit).
+        fn maxOutput(bytes: int) -> ScheduledTask { self.maxOutputBytes = bytes; return self; }
         // GETs `url` before / after / after a success / after a failure (health checks).
         fn pingBefore(url: string) -> ScheduledTask { return self.before(fn(t: ScheduledTask) { ScheduledTask.ping(url); }); }
         fn thenPing(url: string) -> ScheduledTask { return self.after(fn(t: ScheduledTask) { ScheduledTask.ping(url); }); }
@@ -202,11 +211,15 @@ namespace apogee {
         // `at`: the minute being run, which between() and now() read (null: the clock).
         fn filtersPass(environment: string, at: Moment = null) -> bool {
             if (!self.onlyEnvironments.isEmpty() && !self.onlyEnvironments.contains(environment)) { return false; }
-            self.checkedAt = at;
-            defer { self.checkedAt = null; }
-            for (f in self.filters) { if (!f()) { return false; } }
-            for (f in self.rejects) { if (f()) { return false; } }
-            return true;
+            // (one check at a time: the conditions read the minute from the task)
+            self.checking.lock();
+            try {
+                self.checkedAt = at;
+                for (f in self.filters) { if (!f()) { return false; } }
+                for (f in self.rejects) { if (f()) { return false; } }
+                return true;
+            } finally { self.checkedAt = null; self.checking.unlock(); }
+            return false;
         }
 
         // ── running ─────────────────────────────────────────────────────────────
@@ -220,8 +233,8 @@ namespace apogee {
             self.lastError = null;
             self.lastOutput = "";
             self.exitCode = 0;
-            for (b in self.befores) { b(self); }
-            try { self.execute(); }
+            // (a before() hook that throws fails the run, and lets go of the lock)
+            try { for (b in self.befores) { b(self); } self.execute(); }
             catch (e: Exception) { self.lastError = e; self.exitCode = 1; }
             finally { if (lock != null) { lock.release(); } }
             if (self.outputFile != "" && (self.kind == "command" || self.kind == "exec")) {
@@ -249,9 +262,10 @@ namespace apogee {
                 self.lastOutput = self.schedule.lastCommandOutput;
                 return;
             }
-            let r = Process.run(self.commandLine + " 2>&1");
+            let r = Process.run(self.commandLine + " 2>&1", self.maxOutputBytes);
             self.exitCode = r.code;
             self.lastOutput = r.output;
+            if (r.outputTruncated) { throw new IOError("stopped: it printed more than ${self.maxOutputBytes} bytes (see maxOutput)"); }
         }
     }
 }
