@@ -6,6 +6,20 @@ compiler versions it builds with.
 
 ## Unreleased
 
+- Needs grav 1.24.0 or later (variadic methods).
+- `days(1, 3, 5)` and `environments("production", "staging")`, beside the forms
+  that take an `Array`.
+- **Fixed: a `when()` or `skip()` that threw stopped every task of the minute**, as
+  a hook that threw did (below). The task counts as failed.
+- **Fixed: a hook that threw stopped the rest of the minute's tasks.** The run
+  counts as failed, with the hook's exception, and the tasks after it go on.
+- **Fixed: a `before()` hook that threw kept the lock of `withoutOverlapping()`**,
+  so the task did not run again until the lock lapsed (a day by default).
+- `exec()` tasks may print 16 MB, grav 1.24's limit for a captured command. One that
+  prints more is stopped and has failed, with an error that says so. `maxOutput(bytes)`
+  sets another limit, and `-1` none.
+- `Schedule.stop()` may be called from another thread.
+
 ## 0.2.6 (2026-12-09)
 
 - Needs grav 1.15.0 or later: with 1.14, the standard library's `Pool` and
