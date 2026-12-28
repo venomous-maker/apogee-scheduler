@@ -6,6 +6,8 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.3.0 (2026-12-29)
+
 - Needs grav 1.24.0 or later (variadic methods).
 - `days(1, 3, 5)` and `environments("production", "staging")`, beside the forms
   that take an `Array`.
