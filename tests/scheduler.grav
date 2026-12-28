@@ -143,6 +143,38 @@ test "jobs go on the queue, commands to the console, shell commands run with the
     new File(log).delete()
 }
 
+test "days and environments written out" {
+    let s = new Schedule()
+    let t = s.call(fn() {}).daily().days(1, 3, 5).environments("production", "staging")
+    assertEq("${t.cronText} ${t.onlyEnvironments}", "0 0 * * 1,3,5 [\"production\", \"staging\"]")
+}
+
+test "hooks that throw: the run fails, its lock is free, and the other tasks run" {
+    Ran.reset()
+    let s = new Schedule()
+    let broken = new AtomicBool(true)
+    s.call(fn() { Ran.add("first") }).everyMinute().name("first").withoutOverlapping()
+        .before(fn(t: ScheduledTask) { if (broken.get()) { throw new StateError("before broke") } })
+    s.call(fn() { Ran.add("second") }).everyMinute().name("second").after(fn(t: ScheduledTask) { throw new StateError("after broke") })
+    s.call(fn() { Ran.add("never") }).everyMinute().name("picky").when(fn() -> bool { throw new StateError("when broke") })
+    s.call(fn() { Ran.add("third") }).everyMinute().name("third")
+    let r = s.runMinute(at("2026-11-14 10:00"))
+    assertEq("${Ran.text()} ${r.ran} ${r.failed}", "second,third [\"third\"] [\"picky\", \"first\", \"second\"]")
+    assertEq(s.find("first").lastError.message(), "before broke")
+    broken.set(false)
+    assertEq(s.runMinute(at("2026-11-14 10:01")).ran.contains("first"), true)
+}
+
+test "a shell command that prints too much is stopped, and says so" {
+    let s = new Schedule()
+    s.exec("head -c 200000 /dev/zero | tr '\\0' x").everyMinute().name("loud").maxOutput(1000)
+    s.exec("head -c 200000 /dev/zero | tr '\\0' x").everyMinute().name("fine")
+    let r = s.runMinute(at("2026-11-14 10:00"))
+    assertEq("${r.failed} ${r.ran}", "[\"loud\"] [\"fine\"]")
+    assert(Str.contains(s.find("loud").lastError.message(), "more than 1000 bytes"), "it says why")
+    assertEq(s.find("fine").lastOutput.length, 200000)
+}
+
 test "seconds tasks run through the rest of the minute" {
     Ran.reset()
     let s = new Schedule()

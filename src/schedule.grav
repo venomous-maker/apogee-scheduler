@@ -92,7 +92,9 @@ namespace apogee {
 
         // ── running ─────────────────────────────────────────────────────────────
         // The tasks due at `now` whose conditions pass.
-        fn dueTasks(now: Moment) -> Array<ScheduledTask> {
+        fn dueTasks(now: Moment) -> Array<ScheduledTask> { return self.due(now, new ScheduleRun()); }
+        // (a task whose when() or skip() throws has failed; the others go on)
+        private fn due(now: Moment, result: ScheduleRun) -> Array<ScheduledTask> {
             let down = self.maintenance != null && self.maintenance();
             let out = new Array<ScheduledTask>();
             for (t in self.list) {
@@ -100,7 +102,13 @@ namespace apogee {
                 if (t.repeatSeconds > 0 && now.second() % t.repeatSeconds != 0) { continue; }
                 if (t.repeatSeconds == 0 && now.second() != 0 && !t.expression().hasSeconds && !self.sameMinuteCall) { continue; }
                 if (down && !t.evenInMaintenance) { continue; }
-                if (!t.filtersPass(self.environment, now)) { continue; }
+                try { if (!t.filtersPass(self.environment, now)) { continue; } }
+                catch (e: Exception) {
+                    t.lastError = e;
+                    result.failed.push(t.label());
+                    self.fire(new ScheduledTaskFailed(t.label(), e.message()));
+                    continue;
+                }
                 out.push(t);
             }
             return out;
@@ -114,7 +122,7 @@ namespace apogee {
             let background = new Array<Thread>();
             let parts = new Array<ScheduleRun>();
             let partsLock = new Mutex();
-            for (t in self.dueTasks(now)) {
+            for (t in self.due(now, result)) {
                 if (t.oneServer && !self.cache.add(t.mutexName() + ":" + now.format("YmdHis"), "1", 3600)) {
                     result.skipped.push(t.label());
                     self.fire(new ScheduledTaskSkipped(t.label(), "another server runs it"));
@@ -142,7 +150,9 @@ namespace apogee {
             }
             self.fire(new ScheduledTaskStarting(label));
             let sw = new Stopwatch();
-            let ok = t.run(self.cache);
+            let ok = false;
+            // (an after() or onFailure() hook that throws fails this task, not the ones after it)
+            try { ok = t.run(self.cache); } catch (e: Exception) { t.lastError = e; }
             let ms = sw.elapsedMs();
             if (ok) { r.ran.push(label); } else if (t.preventOverlaps && t.lastError == null && t.exitCode == 0) { r.skipped.push(label); } else {
                 r.failed.push(label);
@@ -186,18 +196,18 @@ namespace apogee {
             return result;
         }
         // schedule:work: runs every minute, in the foreground, until `stop()`.
-        private stopped: bool = false
+        private stopped: AtomicBool = new AtomicBool()
         fn work() {
-            self.stopped = false;
-            while (!self.stopped) {
+            self.stopped.set(false);
+            while (!self.stopped.get()) {
                 let now = Moment.now(self.timezone);
                 let next = now.startOfMinute().addMinutes(1);
                 Time.sleepMs(now.diffInMillis(next, false));
-                if (self.stopped) { break; }
+                if (self.stopped.get()) { break; }
                 self.runMinute(Moment.now(self.timezone));
             }
         }
-        fn stop() { self.stopped = true; }
+        fn stop() { self.stopped.set(true); }
         // Ends the seconds tasks' loop of a running schedule:run (schedule:interrupt).
         fn interrupt() { self.cache.put(Schedule.interruptKey, true, 120); }
         // Lets go of every overlap lock (schedule:clear-cache).
