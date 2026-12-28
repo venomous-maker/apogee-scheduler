@@ -47,7 +47,7 @@ instead.
 | Minutes | `everyMinute`, `everyTwoMinutes` … `everyFifteenMinutes`, `everyThirtyMinutes` |
 | Hours | `hourly`, `hourlyAt(17)`, `everyOddHour`, `everyTwoHours(15)`, `everyThreeHours`, `everyFourHours`, `everySixHours` |
 | Days | `daily`, `dailyAt("13:00")`, `at("9:30")`, `twiceDaily(1, 13)`, `twiceDailyAt(1, 13, 15)` |
-| Weeks | `weekly`, `weeklyOn(1, "8:00")`, `weekdays`, `weekends`, `mondays` … `sundays`, `days([0, 3])` |
+| Weeks | `weekly`, `weeklyOn(1, "8:00")`, `weekdays`, `weekends`, `mondays` … `sundays`, `days(0, 3)` |
 | Months | `monthly`, `monthlyOn(4, "15:00")`, `twiceMonthly(1, 16, "13:00")`, `lastDayOfMonth("17:00")` |
 | Quarters, years | `quarterly`, `quarterlyOn(1, "0:00")`, `yearly`, `yearlyOn(6, 1, "17:00")` |
 | Windows | `between("8:00", "17:00")`, `unlessBetween("23:00", "4:00")` (a window can span midnight) |
@@ -80,7 +80,7 @@ running them on their seconds until `schedule:interrupt`.
 **Conditions:**
 
 - `when(fn)`, `skip(fn)`
-- `environments(["production"])`
+- `environments("production")`
 - `evenInMaintenanceMode()`. Otherwise the task waits while `schedule.maintenance()`
   says the app is down.
 
